@@ -31,3 +31,28 @@ jobs:
           fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # GitHub desactive le cron d'un depot sans commit pendant 60 jours.
+      # C'est ce qui est arrive le 1er decembre 2026: le workflow est passe en
+      # "disabled_inactivity", le flux payant a cesse d'etre reconstruit, et
+      # six jours plus tard il ne restait plus un seul programme a venir, sans
+      # qu'aucune alerte ne le signale. epg-multi-builder avait deja ce
+      # garde-fou; celui-ci n'en avait pas.
+      #
+      # always(): un run qui echoue reste un run et doit compter comme
+      # activite, sinon une panne prolongee ferait desactiver le cron en plus.
+      - name: Keep-alive commit (empeche la desactivation a 60 jours)
+        if: always()
+        run: |
+          git config user.email "actions@github.com"
+          git config user.name "github-actions[bot]"
+          mkdir -p .keepalive
+          date -u '+Dernier passage: %Y-%m-%dT%H:%M:%SZ' > .keepalive/last_run.txt
+          git add .keepalive/last_run.txt
+          if git diff --cached --quiet; then
+            echo "Rien a committer"
+          else
+            git commit -m "chore: keepalive [skip ci]"
+            git pull --rebase origin main || true
+            git push origin HEAD:main || echo "Push echoue, le merge reste valide"
+          fi
